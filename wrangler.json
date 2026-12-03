@@ -1,15 +1,24 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "chat-bot-test-ai-by-diego-ayme",
+  "main": "./src/worker.ts",
   "compatibility_date": "2026-11-03",
   "compatibility_flags": ["nodejs_als"],
   "observability": {
     "enabled": true
   },
-  "kv_namespaces": [
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "CALLBACKS",
+        "class_name": "CallbackStore"
+      }
+    ]
+  },
+  "migrations": [
     {
-      "binding": "CALLBACKS",
-      "id": "90d729043f7946c19331d0a7e2b7d31e"
+      "tag": "v1",
+      "new_sqlite_classes": ["CallbackStore"]
     }
   ]
 }

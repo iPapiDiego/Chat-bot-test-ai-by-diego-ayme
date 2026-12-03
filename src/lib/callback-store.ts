@@ -1,37 +1,45 @@
-import { env } from "cloudflare:workers";
+import { DurableObject, env } from "cloudflare:workers";
 
-const TTL_SECONDS = 10 * 60;
-const KEY_PREFIX = "callback:";
+const TTL_MS = 10 * 60 * 1000;
+const ENTRY_KEY = "entry";
 
 export interface CallbackEntry {
   receivedAt: number;
   payload: unknown;
 }
 
-function key(executionId: string): string {
-  return `${KEY_PREFIX}${executionId}`;
+/**
+ * Un Durable Object por executionId. A diferencia de Workers KV, la lectura es
+ * fuertemente consistente: un GET que llega antes del callback no deja un
+ * "no encontrado" cacheado en el PoP (KV lo guarda ~60 s y por eso los
+ * callbacks que entraban por otro PoP tardaban ~50 s en verse).
+ */
+export class CallbackStore extends DurableObject {
+  async save(entry: CallbackEntry): Promise<void> {
+    await this.ctx.storage.put(ENTRY_KEY, entry);
+    await this.ctx.storage.setAlarm(Date.now() + TTL_MS);
+  }
+
+  async read(): Promise<CallbackEntry | null> {
+    const entry = await this.ctx.storage.get<CallbackEntry>(ENTRY_KEY);
+    if (!entry || typeof entry.receivedAt !== "number") return null;
+    if (Date.now() - entry.receivedAt > TTL_MS) return null;
+    return { receivedAt: entry.receivedAt, payload: entry.payload };
+  }
+
+  async alarm(): Promise<void> {
+    await this.ctx.storage.deleteAll();
+  }
+}
+
+function stub(executionId: string): CallbackStoreStub {
+  return env.CALLBACKS.get(env.CALLBACKS.idFromName(executionId));
 }
 
 export async function saveCallback(executionId: string, entry: CallbackEntry): Promise<void> {
-  await env.CALLBACKS.put(key(executionId), JSON.stringify(entry), {
-    expirationTtl: TTL_SECONDS,
-  });
+  await stub(executionId).save(entry);
 }
 
 export async function readCallback(executionId: string): Promise<CallbackEntry | null> {
-  const raw = await env.CALLBACKS.get(key(executionId));
-  if (!raw) return null;
-
-  let parsed: Partial<CallbackEntry>;
-  try {
-    parsed = JSON.parse(raw) as Partial<CallbackEntry>;
-  } catch {
-    return null;
-  }
-
-  if (!parsed || typeof parsed !== "object" || typeof parsed.receivedAt !== "number" || !("payload" in parsed)) {
-    return null;
-  }
-
-  return { receivedAt: parsed.receivedAt, payload: parsed.payload };
+  return stub(executionId).read();
 }

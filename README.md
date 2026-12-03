@@ -57,9 +57,9 @@ npx wrangler login   # solo la primera vez
 npm run deploy
 ```
 
-`npm run deploy` compila y publica. El nombre del Worker (`chat-bot-test-ai-by-diego-ayme`) y el binding KV `CALLBACKS` viven en `wrangler.json`. Al terminar te dará una URL `https://chat-bot-test-ai-by-diego-ayme.<tu-subdominio>.workers.dev`.
+`npm run deploy` compila y publica. El nombre del Worker (`chat-bot-test-ai-by-diego-ayme`) y el binding de Durable Object `CALLBACKS` viven en `wrangler.json`. Al terminar te dará una URL `https://chat-bot-test-ai-by-diego-ayme.<tu-subdominio>.workers.dev`.
 
-Los callbacks se guardan en Workers KV (namespace `CALLBACKS`, clave `callback:<executionId>`, TTL de 10 min), no en memoria del isolate: `POST` y `GET` pueden caer en isolates distintos. El binding va **sin `id`** a propósito: Wrangler lo aprovisiona en la cuenta que despliega y luego lo hereda. Los ids de KV son por cuenta, así que fijar uno de otra cuenta rompe el deploy con `KV namespace '<id>' not found [code: 10041]`.
+Los callbacks se guardan en un Durable Object (`CallbackStore`, uno por `executionId`, borrado por alarma a los 10 min), no en memoria del isolate ni en Workers KV. KV cachea en cada PoP los "no encontrado" ~60 s: la Sala consulta antes de que llegue el callback y, si el bot lo envía por otro PoP, no lo veía hasta ~50 s después. El Durable Object es fuertemente consistente. La clase se exporta desde `src/worker.ts`, que `wrangler.json` usa como `main`.
 
 Despliega con `wrangler` desde el repo. Subir `dist/` a mano o crear un proyecto de Pages no funciona: el SSR necesita el Worker con su binding `ASSETS`, que solo genera `wrangler deploy` (o Workers Builds con build `npm run build` y deploy `npx wrangler deploy`).
 
